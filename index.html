@@ -23,6 +23,17 @@
     .chart-nav input{flex:1;min-width:80px;accent-color:#4c8dff;cursor:pointer}
     .chart-range-label{min-width:150px;text-align:right;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
 .analysis-details{margin-top:12px;background:#0e192a;border:1px solid #243650;border-radius:11px;padding:12px}.analysis-details h3{margin:0 0 8px;font-size:12px}.analysis-details ul{margin:0;padding-left:18px;color:#b9c9e1;font-size:12px}.analysis-details li{margin:4px 0}.backtest{margin-top:12px;background:#0e192a;border:1px solid #243650;border-radius:11px;padding:12px}.backtest-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.backtest-grid b{display:block;font-size:17px}.backtest-grid span{display:block;color:var(--muted);font-size:10px}.chart-note{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:20px;pointer-events:none}.signal{min-height:192px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#0d1829;border:1px dashed #354967;border-radius:13px;padding:20px}.signal-mark{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:#28364c;color:var(--yellow);font-size:25px;margin-bottom:12px}.signal strong{font-size:23px}.signal p{margin:7px 0 0;color:var(--muted);font-size:13px;max-width:320px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}.stat{background:#0e192a;border:1px solid #243650;border-radius:11px;padding:12px}.stat span{display:block;color:var(--muted);font-size:11px}.stat b{display:block;font-size:18px;margin-top:4px}.indicators{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}.indicator{background:#0e192a;border:1px solid #243650;border-radius:11px;padding:12px}.indicator span{display:block;color:var(--muted);font-size:11px}.indicator b{font-size:14px}.footer{margin-top:18px;color:var(--muted);font-size:12px;text-align:center}.pill{padding:4px 8px;border-radius:20px;background:#26364d;color:#b9c9e1;font-size:11px}
+    /* Focused workspace: chart, selected pair, chosen model, and quote capture only. */
+    .controls{grid-template-columns:minmax(220px,320px)!important;margin-bottom:14px}
+    .controls .field:nth-child(n+2){display:none!important}
+    .indicators,
+    .grid > aside > #signalPanel,
+    .grid > aside > .stats,
+    .grid > aside > .analysis-details,
+    .grid > aside > .backtest:not(#impulseModel27):not(#microstructureCapture){display:none!important}
+    #impulseModel27{margin-top:0}
+    #microstructureCapture{margin-top:10px}
+
     @media(max-width:760px){.controls{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.wrap{padding:20px 14px}.top{align-items:flex-start}.price{font-size:32px}.chart-hint{display:none}.chart-toolbar{gap:5px}.chart{height:300px}.chart-range-label{min-width:112px;font-size:9px}}@media(max-width:420px){.controls{grid-template-columns:1fr 1fr}.field{padding:10px}.field select{font-size:13px}.stats{grid-template-columns:1fr}}
   </style>
 </head>
@@ -64,7 +75,7 @@
         </div>
       </article>
       <aside class="card">
-        <div class="card-head"><h2>Решение анализатора</h2><span class="pill">Decision Maker</span></div>
+        <div class="card-head"><h2>Исследовательская модель</h2><span class="pill">Impulse-30/45-27</span></div>
         <div class="signal" id="signalPanel"><div class="signal-mark" id="signalMark" hidden></div><strong id="signalDirection" hidden></strong><p id="signalReason" hidden></p></div>
         <div class="stats">
           <div class="stat"><span>Сила сигнала*</span><b id="signalStrength">—</b></div>
@@ -97,23 +108,6 @@
             <button type="button" id="exportShockExperiment" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт результатов JSON</button>
           </div>
         </div>
-        <div class="backtest" id="microstructureCapture">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <h3 style="margin:0;font-size:12px">Высокочастотный сбор котировок · секундный слой</h3>
-            <span class="pill" style="border:1px solid #236c59;color:#20c997">СБОР ДАННЫХ</span>
-          </div>
-          <div class="sub" id="microCaptureStatus">Ожидаем поток котировок Pocket Option</div>
-          <div class="backtest-grid" style="margin-top:9px">
-            <div><b id="microCaptureBars">0</b><span>Секундных баров в архиве</span></div>
-            <div><b id="microCaptureQuotes">0</b><span>Обновлений в сессии</span></div>
-            <div><b id="microCaptureRate">0,0</b><span>Обновлений в секунду</span></div>
-          </div>
-          <p class="sub" id="microCaptureMoves" style="margin:8px 0 0">Изменения котировки: вверх — 0 · вниз — 0 · без изменения — 0</p>
-          <p class="sub" style="margin:6px 0 0">Сохраняются секундные OHLC, частота сообщений и направление изменения одиночной котировки. Это не биржевой объём и не глубина заявок. Срок хранения — 7 дней.</p>
-          <div style="display:flex;justify-content:flex-end;margin-top:8px">
-            <button type="button" id="exportMicroCapture" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт последних 24 часов</button>
-          </div>
-        </div>
         <div class="backtest" id="impulseModel27">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
             <h3 style="margin:0;font-size:12px">Импульс-30/45-27 · модель №3</h3>
@@ -132,6 +126,23 @@
           <p class="sub" style="margin:6px 0 0">Правила: дисбаланс ±4 за 30 секунд · flatShare ≤ 0,27 · вход через 15 секунд · экспирация 45 секунд после входа · одна сделка одновременно.</p>
           <div style="display:flex;justify-content:flex-end;margin-top:8px">
             <button type="button" id="exportImpulseModel" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт теста JSON</button>
+          </div>
+        </div>
+        <div class="backtest" id="microstructureCapture">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h3 style="margin:0;font-size:12px">Секундные данные для модели</h3>
+            <span class="pill" style="border:1px solid #236c59;color:#20c997">СБОР ДАННЫХ</span>
+          </div>
+          <div class="sub" id="microCaptureStatus">Ожидаем поток котировок Pocket Option</div>
+          <div class="backtest-grid" style="margin-top:9px">
+            <div><b id="microCaptureBars">0</b><span>Секундных баров в архиве</span></div>
+            <div><b id="microCaptureQuotes">0</b><span>Обновлений в сессии</span></div>
+            <div><b id="microCaptureRate">0,0</b><span>Обновлений в секунду</span></div>
+          </div>
+          <p class="sub" id="microCaptureMoves" style="margin:8px 0 0">Изменения котировки: вверх — 0 · вниз — 0 · без изменения — 0</p>
+          <p class="sub" style="margin:6px 0 0">Модель использует секундные изменения одиночной котировки. Это не биржевой объём и не глубина заявок. Локальный архив хранится 7 дней.</p>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px">
+            <button type="button" id="exportMicroCapture" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт последних 24 часов</button>
           </div>
         </div>
         <div class="backtest" id="timingStudy"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><h3 style="margin:0;font-size:12px">Сравнение времени сигнала · live</h3><button type="button" id="exportTimingStudy" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт JSON</button></div><div style="display:grid;grid-template-columns:1fr;gap:8px"><div><b style="font-size:12px">За 7 секунд</b><div class="sub" id="timing7Summary">Ожидание наблюдений</div></div><div style="border-top:1px solid #263650;padding-top:7px"><b style="font-size:12px">За 3 секунды</b><div class="sub" id="timing3Summary">Ожидание наблюдений</div></div></div><p class="sub" id="timingStudyNote" style="margin:8px 0 0">Параллельная запись начинается после подключения живых котировок. Архив OHLC не используется для выдумывания внутриминутных цен.</p></div>
@@ -377,6 +388,7 @@
       };
     }
     function renderTimingStudy(){
+      return; // Hidden legacy comparison; disabled in the focused impulse workspace.
       const render=(lead,id)=>{
         const s=getTimingSummary(lead);
         const rate=s.winRate==null?'—':s.winRate.toFixed(2)+'%';
@@ -393,6 +405,7 @@
       if(note)note.textContent='Текущая выборка: '+pair.value+' · M'+(Number(tf.value)/60)+' · экспирация '+Number(document.getElementById('expiry').value)+' с · выплата '+Math.round(Number(document.getElementById('payout').value)*100)+'%. Для точности в расчёт win rate и EV входят только исходы, закрытые первой котировкой не позднее 1 секунды после экспирации; задержанные исходы сохраняются отдельно.';
     }
     function captureTimingSnapshots(stamp,price){
+      return; // Legacy 3s/7s study disabled.
       const period=Number(tf.value),remaining=period-(stamp%period);
       if(!window.PocketAnalysis||candles.length<60)return;
       for(const lead of TIMING_STUDY_LEADS){
@@ -433,6 +446,7 @@
       renderTimingStudy();
     }
     function settleTimingPredictions(stamp,price){
+      return; // Legacy 3s/7s study disabled.
       let changed=false;
       for(let i=timingPending.length-1;i>=0;i--){
         const row=timingPending[i];
@@ -611,6 +625,7 @@
       if(node)node.textContent=message;
     }
     function resetShockExperiment(symbol){
+      return; // Old M1/M2 shock experiment retired; do not load its hidden 21-day archive.
       strategyArchive=[];
       strategyArchiveSymbol=symbol;
       strategyArchiveLoaded=false;
@@ -747,6 +762,7 @@
       }
     }
     function requestShockArchiveIfNeeded(stamp){
+      return; // No secondary M1 archive requests for the retired experiment.
       if(strategyArchiveSymbol!==pair.value||!strategyArchiveCacheChecked||strategyArchiveLoading)return;
       if(Date.now()<strategyArchiveRetryAfter)return;
       const key=pair.value+':'+tf.value;
@@ -818,6 +834,7 @@
       }
     }
     function processShockClose(closedCandle,entryPrice,quoteStamp){
+      return; // Old M1/M2 experiment is disabled.
       const signalTime=closedCandle.time+60;
       if(signalTime<=strategyLastProcessedSignalTime)return;
       strategyLastProcessedSignalTime=signalTime;
@@ -1259,6 +1276,7 @@
     updateChartNavigation([]);
 
     function updateIndicators(){
+      return; // Conventional indicators are not used by the selected model.
       if(!window.PocketAnalysis||candles.length<1)return;
       const result=PocketAnalysis.evaluate(candles,Number(tf.value)),d=pair.value.includes('JPY')?3:5;
       if(!result.ready){['emaValue','rsiValue','macdValue','bbValue','adxValue','atrValue','stochValue','htfValue'].forEach(id=>document.getElementById(id).textContent='Нужно 60 свечей');return;}
@@ -1294,6 +1312,7 @@
     }
 
     function updateLiveSignal(stamp){
+      return; // Classic Decision Maker disabled; Impulse model is the active signal source.
       const period=Number(tf.value),remaining=period-(stamp%period),lead=Number(document.getElementById('lead').value);
       if(activeSignal&&lastSignalBucket===lastBucket){renderSignal(activeSignal.direction,activeSignal.confidence,activeSignal.reason,activeSignal.factors);return;}
       if(remaining>lead){renderSignal('WAIT',null,'Ожидаем окно за '+lead+' секунд до закрытия свечи.',[]);return;}
@@ -1358,6 +1377,7 @@
       root.appendChild(note);
     }
     function updateBacktest(){
+      return; // Classic candle backtest disabled; use the seconds-layer model report.
       const rate=document.getElementById('btRate'),signals=document.getElementById('btSignals'),sample=document.getElementById('btSample'),note=document.getElementById('btNote');
       const backtestCandles=historyArchive.length?historyArchive:candles;
       if(!window.PocketAnalysis||backtestCandles.length<100){rate.textContent='—';signals.textContent='—';sample.textContent='—';document.getElementById('btEdge').textContent='Ожидаемое значение: —';document.getElementById('btDiagnostics').innerHTML='<div class="sub">Для диагностики нужно не менее 100 свечей.</div>';document.getElementById('btRisk').innerHTML='<div class="sub">Риск догонов: недостаточно истории.</div>';document.getElementById('btModels').innerHTML='<div class="sub">Сравнение моделей: недостаточно истории.</div>';note.textContent='Для проверки нужно не менее 100 доступных свечей. Автозагрузка архива отключена.';return;}
