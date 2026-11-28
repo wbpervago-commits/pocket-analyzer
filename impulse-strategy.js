@@ -1,0 +1,286 @@
+/* Pocket Analyzer: Impulse-30/45-27.
+ * Research-only paper signals. No order placement.
+ * Uses completed one-second quote bars; gaps are never bridged.
+ */
+(function (root) {
+  'use strict';
+
+  const DEFAULTS = Object.freeze({
+    windowSeconds: 30,
+    minAbsImbalance: 4,
+    maxFlatShare: 0.27,
+    entryDelaySeconds: 15,
+    expirySeconds: 45,
+    payout: 0.90
+  });
+
+  function finite(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+  }
+
+  function normalizeBars(input) {
+    if (!Array.isArray(input)) return [];
+    const bySecond = new Map();
+    for (const raw of input) {
+      if (!raw || typeof raw !== 'object') continue;
+      const second = Math.floor(Number(raw.second));
+      const close = Number(raw.close);
+      const upMoves = Number(raw.upMoves);
+      const downMoves = Number(raw.downMoves);
+      const flatMoves = Number(raw.flatMoves);
+      if (!Number.isFinite(second) || second <= 0 || !finite(close) || close <= 0) continue;
+      if (![upMoves, downMoves, flatMoves].every(v => Number.isInteger(v) && v >= 0)) continue;
+      bySecond.set(second, {
+        id: raw.id || null,
+        symbol: String(raw.symbol || ''),
+        second,
+        open: Number(raw.open),
+        high: Number(raw.high),
+        low: Number(raw.low),
+        close,
+        quotes: Number(raw.quotes) || 0,
+        upMoves,
+        downMoves,
+        flatMoves
+      });
+    }
+    return [...bySecond.values()].sort((a, b) => a.second - b.second);
+  }
+
+  function evaluateSignal(input, overrides = {}) {
+    const options = Object.assign({}, DEFAULTS, overrides);
+    const rows = normalizeBars(input);
+    const required = Math.max(2, Math.floor(Number(options.windowSeconds)) || 30);
+    if (rows.length < required) return { direction: 'NONE', reason: 'insufficient-window' };
+    const window = rows.slice(-required);
+    for (let i = 1; i < window.length; i++) {
+      if (window[i].second !== window[i - 1].second + 1) {
+        return { direction: 'NONE', reason: 'gap-in-window' };
+      }
+    }
+
+    const up = window.reduce((sum, row) => sum + row.upMoves, 0);
+    const down = window.reduce((sum, row) => sum + row.downMoves, 0);
+    const flat = window.reduce((sum, row) => sum + row.flatMoves, 0);
+    const total = up + down + flat;
+    const imbalance = up - down;
+    const flatShare = total > 0 ? flat / total : 1;
+    const common = {
+      signalSecond: window[window.length - 1].second,
+      upMoves: up,
+      downMoves: down,
+      flatMoves: flat,
+      totalMoves: total,
+      imbalance,
+      flatShare,
+      windowSeconds: required
+    };
+
+    if (Math.abs(imbalance) < Number(options.minAbsImbalance)) {
+      return Object.assign({}, common, { direction: 'NONE', reason: 'weak-imbalance' });
+    }
+    if (flatShare > Number(options.maxFlatShare)) {
+      return Object.assign({}, common, { direction: 'NONE', reason: 'flat-share-above-limit' });
+    }
+
+    return Object.assign({}, common, {
+      direction: imbalance > 0 ? 'UP' : 'DOWN',
+      reason: 'impulse-confirmed',
+      entrySecond: common.signalSecond + Number(options.entryDelaySeconds),
+      expirySecond: common.signalSecond + Number(options.entryDelaySeconds) + Number(options.expirySeconds)
+    });
+  }
+
+  function splitFragments(rows) {
+    const fragments = [];
+    let current = [];
+    for (const row of rows) {
+      if (current.length && row.second !== current[current.length - 1].second + 1) {
+        fragments.push(current);
+        current = [];
+      }
+      current.push(row);
+    }
+    if (current.length) fragments.push(current);
+    return fragments;
+  }
+
+  function backtest(input, overrides = {}) {
+    const options = Object.assign({}, DEFAULTS, overrides);
+    const rows = normalizeBars(input);
+    const fragments = splitFragments(rows);
+    const trades = [];
+    let coverageSeconds = 0;
+
+    fragments.forEach((fragment, fragmentIndex) => {
+      coverageSeconds += fragment.length;
+      let lastExpirySecond = -Infinity;
+      const lastSignalIndex = fragment.length - Number(options.entryDelaySeconds) -
+        Number(options.expirySeconds) - 1;
+      for (let i = Number(options.windowSeconds) - 1; i <= lastSignalIndex; i++) {
+        const signalSecond = fragment[i].second;
+        if (signalSecond <= lastExpirySecond) continue;
+        const signal = evaluateSignal(fragment.slice(i - Number(options.windowSeconds) + 1, i + 1), options);
+        if (signal.direction === 'NONE') continue;
+
+        const entryIndex = i + Number(options.entryDelaySeconds);
+        const expiryIndex = entryIndex + Number(options.expirySeconds);
+        if (expiryIndex >= fragment.length) continue;
+        const entryPrice = fragment[entryIndex].close;
+        const expiryPrice = fragment[expiryIndex].close;
+        const delta = expiryPrice - entryPrice;
+        const outcome = Math.abs(delta) < 1e-12
+          ? 'tie'
+          : ((signal.direction === 'UP' && delta > 0) ||
+             (signal.direction === 'DOWN' && delta < 0) ? 'win' : 'loss');
+
+        trades.push({
+          fragment: fragmentIndex,
+          signalSecond,
+          entrySecond: fragment[entryIndex].second,
+          expirySecond: fragment[expiryIndex].second,
+          direction: signal.direction,
+          imbalance: signal.imbalance,
+          flatShare: signal.flatShare,
+          entryPrice,
+          expiryPrice,
+          outcome
+        });
+        lastExpirySecond = fragment[expiryIndex].second;
+      }
+    });
+
+    const wins = trades.filter(row => row.outcome === 'win').length;
+    const losses = trades.filter(row => row.outcome === 'loss').length;
+    const ties = trades.filter(row => row.outcome === 'tie').length;
+    const decisive = wins + losses;
+    const streakCounts = { 2: 0, 3: 0, 4: 0, 5: 0 };
+    let maxLossStreak = 0;
+    let run = 0;
+    let priorFragment = null;
+    const finishRun = () => {
+      if (!run) return;
+      maxLossStreak = Math.max(maxLossStreak, run);
+      for (const level of [2, 3, 4, 5]) if (run >= level) streakCounts[level]++;
+      run = 0;
+    };
+    for (const trade of trades) {
+      if (priorFragment !== null && trade.fragment !== priorFragment) finishRun();
+      priorFragment = trade.fragment;
+      if (trade.outcome === 'loss') run++;
+      else finishRun();
+    }
+    finishRun();
+
+    const hours = coverageSeconds / 3600;
+    const count = trades.length;
+    return {
+      strategy: 'Impulse-30/45-27',
+      options,
+      records: rows.length,
+      fragments: fragments.length,
+      coverageSeconds,
+      coverageHours: hours,
+      trades: count,
+      wins,
+      losses,
+      ties,
+      winRate: decisive ? wins / decisive : null,
+      tradesPerHour: hours > 0 ? count / hours : null,
+      maxLossStreak,
+      streakCounts,
+      ev: count ? (wins * Number(options.payout) - losses) / count : null,
+      tradesLog: trades
+    };
+  }
+
+  function createLiveState() {
+    return {
+      bars: [],
+      lastSecond: null,
+      active: null,
+      lastExpirySecond: -Infinity,
+      lastResult: null,
+      sessionTrades: []
+    };
+  }
+
+  function processLiveBar(state, input, overrides = {}) {
+    const options = Object.assign({}, DEFAULTS, overrides);
+    const row = normalizeBars([input])[0];
+    const events = [];
+    if (!state || !row) return { events, reason: 'invalid-bar' };
+    if (state.lastSecond !== null && row.second <= state.lastSecond) {
+      return { events, reason: 'duplicate-or-out-of-order' };
+    }
+
+    if (state.lastSecond !== null && row.second !== state.lastSecond + 1) {
+      events.push({ type: 'gap', from: state.lastSecond, to: row.second });
+      state.bars = [];
+      state.active = null;
+      state.lastExpirySecond = -Infinity;
+    }
+
+    state.lastSecond = row.second;
+    state.bars.push(row);
+    if (state.bars.length > 120) state.bars.shift();
+
+    if (state.active && state.active.phase === 'waiting-entry') {
+      if (row.second === state.active.entrySecond) {
+        state.active.entryPrice = row.close;
+        state.active.phase = 'open';
+        events.push({ type: 'entry', trade: Object.assign({}, state.active) });
+      } else if (row.second > state.active.entrySecond) {
+        events.push({ type: 'cancelled', reason: 'entry-second-missed' });
+        state.active = null;
+      }
+    }
+
+    if (state.active && state.active.phase === 'open') {
+      if (row.second === state.active.expirySecond) {
+        const delta = row.close - state.active.entryPrice;
+        const outcome = Math.abs(delta) < 1e-12
+          ? 'tie'
+          : ((state.active.direction === 'UP' && delta > 0) ||
+             (state.active.direction === 'DOWN' && delta < 0) ? 'win' : 'loss');
+        const completed = Object.assign({}, state.active, {
+          expiryPrice: row.close,
+          outcome,
+          status: 'settled'
+        });
+        state.sessionTrades.push(completed);
+        if (state.sessionTrades.length > 500) state.sessionTrades.shift();
+        state.lastResult = completed;
+        state.active = null;
+        events.push({ type: 'settled', trade: completed });
+      } else if (row.second > state.active.expirySecond) {
+        events.push({ type: 'cancelled', reason: 'expiry-second-missed' });
+        state.active = null;
+      }
+    }
+
+    if (!state.active && row.second > state.lastExpirySecond) {
+      const signal = evaluateSignal(state.bars, options);
+      if (signal.direction !== 'NONE') {
+        state.active = Object.assign({}, signal, {
+          phase: 'waiting-entry',
+          status: 'pending'
+        });
+        state.lastExpirySecond = signal.expirySecond;
+        events.push({ type: 'signal', trade: Object.assign({}, state.active) });
+      }
+    }
+
+    return { events, active: state.active, lastResult: state.lastResult, lastSecond: state.lastSecond };
+  }
+
+  root.PocketImpulseStrategy = {
+    defaults: DEFAULTS,
+    normalizeBars,
+    evaluateSignal,
+    backtest,
+    createLiveState,
+    processLiveBar
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.PocketImpulseStrategy;
+})(typeof window !== 'undefined' ? window : globalThis);
