@@ -47,11 +47,9 @@
     return [...bySecond.values()].sort((a, b) => a.second - b.second);
   }
 
-  function evaluateSignal(input, overrides = {}) {
-    const options = Object.assign({}, DEFAULTS, overrides);
-    const rows = normalizeBars(input);
+  function evaluateNormalizedWindow(rows, options) {
     const required = Math.max(2, Math.floor(Number(options.windowSeconds)) || 30);
-    if (rows.length < required) return { direction: 'NONE', reason: 'insufficient-window' };
+    if (!Array.isArray(rows) || rows.length < required) return { direction: 'NONE', reason: 'insufficient-window' };
     const window = rows.slice(-required);
     for (let i = 1; i < window.length; i++) {
       if (window[i].second !== window[i - 1].second + 1) {
@@ -91,6 +89,11 @@
     });
   }
 
+  function evaluateSignal(input, overrides = {}) {
+    const options = Object.assign({}, DEFAULTS, overrides);
+    return evaluateNormalizedWindow(normalizeBars(input), options);
+  }
+
   function splitFragments(rows) {
     const fragments = [];
     let current = [];
@@ -120,7 +123,7 @@
       for (let i = Number(options.windowSeconds) - 1; i <= lastSignalIndex; i++) {
         const signalSecond = fragment[i].second;
         if (signalSecond <= lastExpirySecond) continue;
-        const signal = evaluateSignal(fragment.slice(i - Number(options.windowSeconds) + 1, i + 1), options);
+        const signal = evaluateNormalizedWindow(fragment.slice(i - Number(options.windowSeconds) + 1, i + 1), options);
         if (signal.direction === 'NONE') continue;
 
         const entryIndex = i + Number(options.entryDelaySeconds);
@@ -260,7 +263,7 @@
     }
 
     if (!state.active && row.second > state.lastExpirySecond) {
-      const signal = evaluateSignal(state.bars, options);
+      const signal = evaluateNormalizedWindow(state.bars, options);
       if (signal.direction !== 'NONE') {
         state.active = Object.assign({}, signal, {
           phase: 'waiting-entry',
