@@ -114,6 +114,26 @@
             <button type="button" id="exportMicroCapture" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт последних 24 часов</button>
           </div>
         </div>
+        <div class="backtest" id="impulseModel27">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h3 style="margin:0;font-size:12px">Импульс-30/45-27 · модель №3</h3>
+            <span class="pill" style="border:1px solid #715d2e;color:#f4c15d">БУМАЖНЫЙ ТЕСТ · БЕЗ АВТОТОРГОВЛИ</span>
+          </div>
+          <div class="signal" style="min-height:112px;margin-top:8px;padding:12px">
+            <strong id="impulseLiveDirection">ОЖИДАНИЕ ДАННЫХ</strong>
+            <p id="impulseLiveDetails">Нужно накопить 30 последовательных секундных баров. Сигнал не размещает сделки.</p>
+          </div>
+          <div class="backtest-grid" style="margin-top:9px">
+            <div><b id="impulseTradesPerHour">—</b><span>Ставок в час · архив</span></div>
+            <div><b id="impulseWins">—</b><span>Выиграно</span></div>
+            <div><b id="impulseMaxLossStreak">—</b><span>Макс. потерь подряд</span></div>
+          </div>
+          <p class="sub" id="impulseBacktestDetails" style="margin:8px 0 0">Ожидаем локальный секундный архив за последние 24 часа.</p>
+          <p class="sub" style="margin:6px 0 0">Правила: дисбаланс ±4 за 30 секунд · flatShare ≤ 0,27 · вход через 15 секунд · экспирация 45 секунд после входа · одна сделка одновременно.</p>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px">
+            <button type="button" id="exportImpulseModel" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт теста JSON</button>
+          </div>
+        </div>
         <div class="backtest" id="timingStudy"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><h3 style="margin:0;font-size:12px">Сравнение времени сигнала · live</h3><button type="button" id="exportTimingStudy" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт JSON</button></div><div style="display:grid;grid-template-columns:1fr;gap:8px"><div><b style="font-size:12px">За 7 секунд</b><div class="sub" id="timing7Summary">Ожидание наблюдений</div></div><div style="border-top:1px solid #263650;padding-top:7px"><b style="font-size:12px">За 3 секунды</b><div class="sub" id="timing3Summary">Ожидание наблюдений</div></div></div><p class="sub" id="timingStudyNote" style="margin:8px 0 0">Параллельная запись начинается после подключения живых котировок. Архив OHLC не используется для выдумывания внутриминутных цен.</p></div>
         <p class="sub" style="margin-top:10px">* Сила — внутренняя оценка согласованности факторов, не статистическая вероятность выигрыша.</p>
       </aside>
@@ -123,11 +143,98 @@
   <script src="analysis-engine.js"></script>
   <script src="experimental-strategy.js"></script>
   <script src="microstructure-capture.js"></script>
+  <script src="impulse-strategy.js"></script>
   <script>
     const pair=document.getElementById('pair'),tf=document.getElementById('timeframe');
     const connection=document.getElementById('connection');
     const priceEl=document.getElementById('price');
     const quoteState=document.getElementById('quoteState');
+    let impulseLiveState=window.PocketImpulseStrategy.createLiveState();
+    let impulseBacktestBars=[];
+    let impulseBacktestLastUpdateSecond=0;
+
+    function renderImpulseLive(){
+      const title=document.getElementById('impulseLiveDirection');
+      const details=document.getElementById('impulseLiveDetails');
+      if(!title||!details)return;
+      const active=impulseLiveState.active;
+      const current=impulseLiveState.lastSecond;
+      if(active&&active.phase==='waiting-entry'){
+        title.textContent=active.direction+' · СИГНАЛ';
+        title.style.color=active.direction==='UP'?'#20c997':'#ff647c';
+        details.textContent='Импульс '+(active.imbalance>0?'+':'')+active.imbalance+
+          ' · flatShare '+(active.flatShare*100).toFixed(1)+'% · вход через '+
+          Math.max(0,active.entrySecond-(current||active.signalSecond))+' с';
+      }else if(active&&active.phase==='open'){
+        title.textContent=active.direction+' · СДЕЛКА ОТКРЫТА';
+        title.style.color=active.direction==='UP'?'#20c997':'#ff647c';
+        details.textContent='Вход '+Number(active.entryPrice).toFixed(pair.value.includes('JPY')?3:5)+
+          ' · до экспирации '+Math.max(0,active.expirySecond-(current||active.entrySecond))+' с';
+      }else if(impulseLiveState.lastResult){
+        const last=impulseLiveState.lastResult;
+        title.textContent=last.outcome==='win'?'ПОСЛЕДНЯЯ СДЕЛКА · ВЫИГРЫШ':
+          last.outcome==='loss'?'ПОСЛЕДНЯЯ СДЕЛКА · ПРОИГРЫШ':'ПОСЛЕДНЯЯ СДЕЛКА · НИЧЬЯ';
+        title.style.color=last.outcome==='win'?'#20c997':last.outcome==='loss'?'#ff647c':'#f4c15d';
+        details.textContent=last.direction+' · вход '+Number(last.entryPrice).toFixed(pair.value.includes('JPY')?3:5)+
+          ' · выход '+Number(last.expiryPrice).toFixed(pair.value.includes('JPY')?3:5);
+      }else{
+        title.textContent='ОЖИДАНИЕ ДАННЫХ';
+        title.style.color='#f4c15d';
+        details.textContent='Нужно 30 последовательных секундных баров без пропусков. Автоматические сделки не выполняются.';
+      }
+    }
+
+    function updateImpulseBacktest(){
+      const result=window.PocketImpulseStrategy.backtest(impulseBacktestBars);
+      const put=(id,value)=>{const node=document.getElementById(id);if(node)node.textContent=value;};
+      put('impulseTradesPerHour',result.tradesPerHour==null?'—':result.tradesPerHour.toFixed(1).replace('.',','));
+      put('impulseWins',result.trades?result.wins+' из '+result.trades:'—');
+      put('impulseMaxLossStreak',result.trades?String(result.maxLossStreak):'—');
+      const ev=result.ev==null?'—':(result.ev>=0?'+':'')+(result.ev*100).toFixed(2)+'%';
+      put('impulseBacktestDetails',
+        'Исходы: '+result.wins+' побед · '+result.losses+' поражений · '+result.ties+' ничьих'+
+        ' · EV при выплате 90%: '+ev+
+        ' · фактические записи: '+(result.coverageHours||0).toFixed(2)+' ч'+
+        ' · фрагментов: '+result.fragments);
+    }
+
+    function handleImpulseBar(bar){
+      if(!bar||bar.symbol!==pair.value)return;
+      const result=window.PocketImpulseStrategy.processLiveBar(impulseLiveState,bar);
+      if(result.reason==='duplicate-or-out-of-order'||result.reason==='invalid-bar')return;
+      const last=impulseBacktestBars[impulseBacktestBars.length-1];
+      if(!last||bar.second>last.second){
+        impulseBacktestBars.push(bar);
+        const cutoff=bar.second-24*3600;
+        while(impulseBacktestBars.length&&impulseBacktestBars[0].second<cutoff)impulseBacktestBars.shift();
+      }
+      renderImpulseLive();
+      const settled=(result.events||[]).some(event=>event.type==='settled');
+      if(settled||bar.second-impulseBacktestLastUpdateSecond>=300){
+        impulseBacktestLastUpdateSecond=bar.second;
+        updateImpulseBacktest();
+      }
+    }
+
+    async function loadImpulseArchive(){
+      const symbol=pair.value;
+      const rows=await microCapture.readLastHours(symbol,24);
+      if(symbol!==pair.value)return;
+      impulseBacktestBars=window.PocketImpulseStrategy.normalizeBars(rows);
+      impulseBacktestLastUpdateSecond=impulseBacktestBars.length?
+        impulseBacktestBars[impulseBacktestBars.length-1].second:0;
+      updateImpulseBacktest();
+    }
+
+    function resetImpulseModelState(){
+      impulseLiveState=window.PocketImpulseStrategy.createLiveState();
+      impulseBacktestBars=[];
+      impulseBacktestLastUpdateSecond=0;
+      document.getElementById('impulseLiveDirection').textContent='ОЖИДАНИЕ ДАННЫХ';
+      document.getElementById('impulseLiveDetails').textContent='Смена инструмента · накапливаем новое непрерывное 30-секундное окно.';
+      updateImpulseBacktest();
+    }
+
     const microCapture=window.PocketMicroCapture.create({
       onUpdate:stats=>{
         const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
@@ -136,14 +243,33 @@
         set('microCaptureQuotes',stats.sessionQuotes.toLocaleString('ru-RU'));
         set('microCaptureRate',stats.quotesPerSecond.toFixed(1).replace('.',','));
         set('microCaptureMoves','Изменения котировки: вверх — '+stats.upMoves.toLocaleString('ru-RU')+' · вниз — '+stats.downMoves.toLocaleString('ru-RU')+' · без изменения — '+stats.flatMoves.toLocaleString('ru-RU')+' · дисбаланс-прокси — '+(stats.imbalance===null?'—':(stats.imbalance*100).toFixed(1)+'%'));
-      }
+      },
+      onBar:handleImpulseBar
     });
-    void microCapture.setSymbol(pair.value);
+    void microCapture.setSymbol(pair.value).then(loadImpulseArchive);
     document.getElementById('exportMicroCapture').addEventListener('click',async()=>{
       const payload=await microCapture.exportLastHours(24);
       const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
       const url=URL.createObjectURL(blob),a=document.createElement('a');
       a.href=url;a.download='PocketAnalyzer_microticks_'+pair.value+'_'+Date.now()+'.json';
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    });
+    document.getElementById('exportImpulseModel').addEventListener('click',async()=>{
+      const rows=window.PocketImpulseStrategy.normalizeBars(await microCapture.readLastHours(pair.value,24));
+      const result=window.PocketImpulseStrategy.backtest(rows);
+      const payload={
+        schema:'PocketAnalyzerImpulse27.v1',
+        exportedAt:new Date().toISOString(),
+        symbol:pair.value,
+        strategy:window.PocketImpulseStrategy.defaults,
+        limitation:'One-second single-price quote changes are a proxy, not traded volume, bid/ask depth, or true order flow.',
+        backtest:result,
+        liveSession:impulseLiveState.sessionTrades
+      };
+      const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download='PocketAnalyzer_Impulse30_45_27_'+pair.value+'_'+Date.now()+'.json';
       document.body.appendChild(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
     });
@@ -831,7 +957,7 @@
       chartMessage.style.display='grid';
     }
     pair.addEventListener('change',updateSelection);
-    pair.addEventListener('change',()=>{void microCapture.setSymbol(pair.value);});
+    pair.addEventListener('change',()=>{resetImpulseModelState();void microCapture.setSymbol(pair.value).then(loadImpulseArchive);});
     tf.addEventListener('change',updateSelection);
     document.getElementById('expiry').addEventListener('change',()=>{updateBacktest();renderTimingStudy();});
     document.getElementById('payout').addEventListener('change',()=>{updateBacktest();renderTimingStudy();});
