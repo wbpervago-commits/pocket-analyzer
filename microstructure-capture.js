@@ -37,6 +37,7 @@
 
   function create(options){
     const onUpdate=typeof options?.onUpdate==='function'?options.onUpdate:()=>{};
+    const onBar=typeof options?.onBar==='function'?options.onBar:()=>{};
     let symbol='',state=createAggregator(''),dbPromise=null,pending=[],flushPromise=null;
     let archiveBars=0,sessionQuotes=0,sessionBars=0,up=0,down=0,flat=0;
     let started=Date.now(),lastPublish=0,lastPrune=0;
@@ -124,7 +125,7 @@
       if(String(name||'')!==symbol)return false;
       const result=ingestQuote(state,name,stamp,price);if(!result.accepted)return false;
       sessionQuotes++;if(result.move>0)up++;else if(result.move<0)down++;else flat++;
-      if(result.completed){pending.push(result.completed);sessionBars++;}
+      if(result.completed){pending.push(result.completed);sessionBars++;try{onBar(result.completed);}catch(_){}}
       if(pending.length>=20)void flush();publish();return true;
     }
     const timer=root.setInterval?root.setInterval(()=>{void flush();void prune();publish();},10000):null;
