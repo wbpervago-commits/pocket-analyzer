@@ -40,7 +40,7 @@
 <body>
   <main class="wrap">
     <header class="top">
-      <div class="brand"><div class="logo">P</div><div><h1>Pocket Analyzer</h1><p>Аналитика рынка · только сигналы, без автоторговли</p></div></div>
+      <div class="brand"><div class="logo">P</div><div><h1>Pocket Analyzer</h1><p>Секундные котировки · исследовательская модель · без автоторговли</p></div></div>
       <div class="status" id="connection">● Проверка подключения…</div>
     </header>
     <section class="controls" aria-label="Настройки анализа">
@@ -152,7 +152,6 @@
     <div class="footer">Pocket Analyzer · Инструмент технического анализа. Не является гарантией результата и не совершает сделки.</div>
   </main>
   <script src="analysis-engine.js"></script>
-  <script src="experimental-strategy.js"></script>
   <script src="microstructure-capture.js"></script>
   <script src="impulse-strategy.js"></script>
   <script>
@@ -804,6 +803,7 @@
       return shockPaperLog.find(row=>row.symbol===symbol&&row.status==='pending')||null;
     }
     function settleShockPredictions(stamp,price){
+      return; // Retired hidden M1/M2 experiment.
       let changed=false;
       for(const row of shockPaperLog){
         if(row.symbol!==pair.value||row.status!=='pending'||stamp<row.expiresAt)continue;
@@ -901,6 +901,7 @@
       );
     }
     function updateStrategyTick(stamp,price){
+      return; // Retired hidden M1/M2 archive maintenance.
       const bucket=Math.floor(stamp/60)*60;
       if(!strategyLiveCandle){
         const existing=strategyArchive.find(row=>row.time===bucket);
@@ -1405,6 +1406,7 @@
       note.textContent=bt.signals<30?'Малая выборка: нужно больше сигналов. Ничьи исключены из доли верных.':'Тест рассчитан по доступным анализатору свечам; автоматическая загрузка 90-дневного архива отключена. Диагностика показывает группы условий, а не доказывает причинность. Выплата и задержки исполнения не учтены.';
     }
     function updateCountdown(stamp){
+      return; // The classic Decision Maker countdown is hidden.
       const period=Number(tf.value);
       if(!Number.isFinite(period)||period<=0||!Number.isFinite(stamp))return;
       const elapsed=((stamp%period)+period)%period;
