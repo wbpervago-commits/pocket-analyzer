@@ -4,8 +4,9 @@
 
   const MARKER = 'POCKET_ANALYZER_QUOTE_BRIDGE';
   const LIMIT = 1000;
-  const MAX_PAGES = 100;
-  const LOOKBACK_SECONDS = 24 * 3600;
+  const MAX_PAGES = 700;
+  const RETENTION_SECONDS = 7 * 86400;
+  const CHECKPOINT_PREFIX = 'pocketAnalyzerBridgeArchiveCheckpoint:v1:';
   const pending = new Map();
   let sequence = 0;
   let syncing = false;
@@ -78,10 +79,14 @@
     let version = lastVersion || '1.0.3';
     try {
       const localLatest = await microCapture.readLatestSecond(symbol);
-      let afterSecond = Math.max(
-        Number(localLatest) || 0,
-        Math.floor(Date.now() / 1000) - LOOKBACK_SECONDS
-      );
+      let storedCheckpoint = null;
+      try {
+        storedCheckpoint = Number(localStorage.getItem(CHECKPOINT_PREFIX + symbol));
+      } catch (_) {}
+      let afterSecond = Number.isFinite(storedCheckpoint) && storedCheckpoint > 0
+        ? storedCheckpoint
+        : (Number(localLatest) || 0);
+      afterSecond = Math.max(afterSecond, Math.floor(Date.now() / 1000) - RETENTION_SECONDS);
       let page = 0;
       let snapshot = null;
 
@@ -102,6 +107,8 @@
           for (const row of rows) {
             if (Number(row.second) > afterSecond) afterSecond = Number(row.second);
           }
+          // Checkpoint advances only after the page IndexedDB transaction succeeded.
+          try { localStorage.setItem(CHECKPOINT_PREFIX + symbol, String(afterSecond)); } catch (_) {}
         }
         if (result.snapshot) snapshot = result.snapshot;
         if (!result.hasMore || !rows.length) break;
