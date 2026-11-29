@@ -100,7 +100,7 @@
             batch.forEach(row=>store.put(row));tx.oncomplete=()=>finish(true);tx.onerror=()=>finish(false);tx.onabort=()=>finish(false);
           }catch(_){finish(false);}
         });
-        if(ok)archiveBars+=batch.length;else pending=batch.concat(pending).slice(-10000);
+        if(ok)archiveBars+=batch.length;else pending=batch.concat(pending);
         publish(true);return ok;
       })();
       try{return await flushPromise;}finally{flushPromise=null;}
@@ -129,7 +129,7 @@
     }
     async function importBars(rows){
       if(!Array.isArray(rows)||!rows.length)return 0;
-      await flush();
+      const flushed=await flush();if(!flushed)return 0;
       const valid=[];
       for(const row of rows){
         if(!row||String(row.symbol||'')!==symbol)continue;
