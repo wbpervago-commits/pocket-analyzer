@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - quote-bridge-1.0.3-durable-archive
+      - main
   pull_request:
     branches:
       - main
