@@ -1,0 +1,32 @@
+name: Quote Bridge archive checks
+
+on:
+  push:
+    branches:
+      - quote-bridge-1.0.3-durable-archive
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  archive-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        run: |
+          node --check extension/quote-archive-core.js
+          node --check extension/background.js
+          node --check extension/content.js
+          node --check extension/page-hook.js
+          node --check microstructure-capture.js
+          node --check bridge-archive-sync.js
+      - name: Check extension manifest
+        run: node -e "JSON.parse(require('fs').readFileSync('extension/manifest.json', 'utf8'))"
+      - name: Test archive aggregation and gaps
+        run: node extension/tests/quote-archive-core.test.js
