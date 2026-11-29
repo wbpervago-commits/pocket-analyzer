@@ -42,14 +42,18 @@
       const decoded = new TextDecoder().decode(buffer);
       publish(JSON.parse(decoded));
     } catch (_) {
-      // Прочие сообщения протокола не являются котировками.
+      // Other websocket messages are not quote updates.
     }
   }
 
   window.WebSocket = new Proxy(NativeWebSocket, {
     construct(target, args, newTarget) {
       const ws = Reflect.construct(target, args, newTarget);
-      ws.addEventListener("message", event => { void inspect(event.data); });
+      let messageQueue = Promise.resolve();
+      ws.addEventListener("message", event => {
+        // Preserve websocket message order even when binary Blob decoding is asynchronous.
+        messageQueue = messageQueue.then(() => inspect(event.data)).catch(() => {});
+      });
       return ws;
     }
   });

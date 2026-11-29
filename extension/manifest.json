@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Pocket Analyzer Quote Bridge",
-  "version": "1.0.2",
-  "description": "Передаёт только рыночные котировки из открытой страницы Pocket Option в Pocket Analyzer.",
+  "version": "1.0.3",
+  "description": "Сохраняет секундные котировки в независимом архиве расширения и передаёт их в Pocket Analyzer.",
   "minimum_chrome_version": "111",
   "permissions": [
-    "tabs"
+    "tabs",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://pocketoption.com/*",
