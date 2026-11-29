@@ -93,7 +93,7 @@
       const batch=pending;pending=[];
       flushPromise=(async()=>{
         const db=await openDb();
-        if(!db){pending=batch.concat(pending).slice(-10000);return false;}
+        if(!db){pending=batch.concat(pending);return false;}
         const ok=await new Promise(resolve=>{
           let done=false;const finish=v=>{if(!done){done=true;resolve(v);}};
           try{const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
@@ -115,6 +115,73 @@
         }catch(_){resolve([]);}
       });
     }
+    async function readLatestSecond(name){
+      await flush();
+      const db=await openDb();if(!db||!root.IDBKeyRange||!name)return null;
+      return new Promise(resolve=>{
+        try{
+          const range=root.IDBKeyRange.bound([name,0],[name,Number.MAX_SAFE_INTEGER]);
+          const req=db.transaction(STORE,'readonly').objectStore(STORE).index('bySymbolSecond').openCursor(range,'prev');
+          req.onsuccess=()=>{const cursor=req.result;resolve(cursor?Number(cursor.value.second):null);};
+          req.onerror=()=>resolve(null);
+        }catch(_){resolve(null);}
+      });
+    }
+    async function importBars(rows){
+      if(!Array.isArray(rows)||!rows.length)return 0;
+      await flush();
+      const valid=[];
+      for(const row of rows){
+        if(!row||String(row.symbol||'')!==symbol)continue;
+        const second=Math.floor(Number(row.second));
+        const close=Number(row.close),open=Number(row.open),high=Number(row.high),low=Number(row.low);
+        const upMoves=Number(row.upMoves),downMoves=Number(row.downMoves),flatMoves=Number(row.flatMoves);
+        if(!Number.isFinite(second)||second<=0||![close,open,high,low].every(Number.isFinite)||
+           ![upMoves,downMoves,flatMoves].every(v=>Number.isInteger(v)&&v>=0))continue;
+        valid.push({
+          id:String(row.id||symbol+'|'+second),symbol,second,open,high,low,close,
+          quotes:Math.max(0,Number(row.quotes)||0),upMoves,downMoves,flatMoves
+        });
+      }
+      if(!valid.length)return 0;
+      const db=await openDb();if(!db)return 0;
+      const ok=await new Promise(resolve=>{
+        try{
+          const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+          for(const row of valid)store.put(row);
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>resolve(false);tx.onabort=()=>resolve(false);
+        }catch(_){resolve(false);}
+      });
+      if(!ok)return 0;
+      archiveBars=await countCached(symbol);publish(true);
+      return valid.length;
+    }
+    function restoreSnapshot(snapshot){
+      if(!snapshot||String(snapshot.symbol||'')!==symbol)return false;
+      const stamp=Number(snapshot.lastStamp),price=Number(snapshot.lastPrice);
+      if(!Number.isFinite(stamp)||!Number.isFinite(price)||price<=0)return false;
+      if(Number.isFinite(state.lastStamp)&&state.lastStamp>stamp)return false;
+      let current=null;
+      const row=snapshot.current;
+      if(row&&String(row.symbol||'')===symbol){
+        const second=Math.floor(Number(row.second));
+        const values=[Number(row.open),Number(row.high),Number(row.low),Number(row.close)];
+        const moves=[Number(row.upMoves),Number(row.downMoves),Number(row.flatMoves)];
+        if(Number.isFinite(second)&&second>0&&values.every(Number.isFinite)&&
+           moves.every(v=>Number.isInteger(v)&&v>=0)){
+          current={
+            id:String(row.id||symbol+'|'+second),symbol,second,
+            open:values[0],high:values[1],low:values[2],close:values[3],
+            quotes:Math.max(0,Number(row.quotes)||0),
+            upMoves:moves[0],downMoves:moves[1],flatMoves:moves[2]
+          };
+        }
+      }
+      state.current=current;
+      state.lastPrice=price;
+      state.lastStamp=stamp;
+      return true;
+    }
     async function setSymbol(next){
       const name=String(next||'');if(name===symbol){publish(true);return;}
       await flush();symbol=name;state=createAggregator(symbol);
@@ -131,7 +198,7 @@
     const timer=root.setInterval?root.setInterval(()=>{void flush();void prune();publish();},10000):null;
     if(root.addEventListener)root.addEventListener('pagehide',()=>{void flush();});
     return {
-      setSymbol,onQuote,flush,readLastHours,
+      setSymbol,onQuote,flush,readLastHours,readLatestSecond,importBars,restoreSnapshot,
       exportLastHours:async hours=>({
         schema:'PocketAnalyzerMicrostructure.v1',exportedAt:new Date().toISOString(),symbol,
         period:'1 second',retentionDays:RETENTION_DAYS,source:'Pocket Option Quote Bridge updateStream',
