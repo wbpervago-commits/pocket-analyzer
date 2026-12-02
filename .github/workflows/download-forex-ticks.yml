@@ -1,0 +1,129 @@
+name: Download historical Forex ticks
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Start date in UTC (inclusive), YYYY-MM-DD"
+        required: true
+        default: "2026-10-01"
+        type: string
+      end_date:
+        description: "End date in UTC (exclusive), YYYY-MM-DD"
+        required: true
+        default: "2026-10-02"
+        type: string
+      instruments:
+        description: "Comma-separated Dukascopy instrument IDs"
+        required: true
+        default: "eurusd,gbpusd,usdjpy,audcad,eurgbp"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forex-tick-download
+  cancel-in-progress: false
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validate inputs and prepare output
+        id: prepare
+        shell: bash
+        env:
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+          INSTRUMENTS: ${{ inputs.instruments }}
+        run: |
+          set -euo pipefail
+          date -u -d "$START_DATE" +%F >/dev/null
+          date -u -d "$END_DATE" +%F >/dev/null
+          if [[ "$START_DATE" >= "$END_DATE" ]]; then
+            echo "end_date must be later than start_date (exclusive)." >&2
+            exit 1
+          fi
+          if [[ ! "$INSTRUMENTS" =~ ^[a-zA-Z0-9,]+$ ]]; then
+            echo "Use comma-separated instrument IDs only." >&2
+            exit 1
+          fi
+          mkdir -p forex-data
+          echo "start_date=$START_DATE" >> "$GITHUB_OUTPUT"
+          echo "end_date=$END_DATE" >> "$GITHUB_OUTPUT"
+          echo "instruments=$INSTRUMENTS" >> "$GITHUB_OUTPUT"
+
+      - name: Download tick data from Dukascopy
+        shell: bash
+        env:
+          START_DATE: ${{ steps.prepare.outputs.start_date }}
+          END_DATE: ${{ steps.prepare.outputs.end_date }}
+          INSTRUMENTS: ${{ steps.prepare.outputs.instruments }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra PAIRS <<< "$INSTRUMENTS"
+          for pair in "${PAIRS[@]}"; do
+            pair="$(echo "$pair" | tr '[:upper:]' '[:lower:]')"
+            echo "::group::Downloading $pair ($START_DATE to $END_DATE UTC)"
+            npx --yes dukascopy-node@1.51.1 \
+              -i "$pair" \
+              -from "$START_DATE" \
+              -to "$END_DATE" \
+              -t tick \
+              -f csv \
+              -dir ./forex-data \
+              -fn "${pair}-tick-${START_DATE}-${END_DATE}" \
+              --batch-size 5 \
+              --batch-pause 2000 \
+              --retries 3 \
+              --rate-limit-retries 3 \
+              --cache
+            echo "::endgroup::"
+          done
+
+      - name: Validate files and write manifest
+        shell: bash
+        env:
+          START_DATE: ${{ steps.prepare.outputs.start_date }}
+          END_DATE: ${{ steps.prepare.outputs.end_date }}
+          INSTRUMENTS: ${{ steps.prepare.outputs.instruments }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(forex-data/*.csv)
+          if (( ${#files[@]} == 0 )); then
+            echo "No CSV files were produced." >&2
+            exit 1
+          fi
+          {
+            echo "source=Dukascopy via dukascopy-node@1.51.1"
+            echo "timeframe=tick"
+            echo "date_range_utc=[${START_DATE},${END_DATE})"
+            echo "instruments=${INSTRUMENTS}"
+            echo "generated_at_utc=$(date -u +%FT%TZ)"
+            echo
+            for file in "${files[@]}"; do
+              rows=$(($(wc -l < "$file") - 1))
+              if (( rows < 1 )); then
+                echo "Empty data file: $file" >&2
+                exit 1
+              fi
+              printf "%s rows=%s bytes=%s\n" "$file" "$rows" "$(stat -c%s "$file")"
+            done
+          } | tee forex-data/MANIFEST.txt
+          sha256sum forex-data/*.csv > forex-data/SHA256SUMS.txt
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dukascopy-forex-ticks-${{ steps.prepare.outputs.start_date }}-to-${{ steps.prepare.outputs.end_date }}
+          path: forex-data/
+          if-no-files-found: error
+          retention-days: 30
