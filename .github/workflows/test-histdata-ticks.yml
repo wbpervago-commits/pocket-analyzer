@@ -59,10 +59,10 @@ jobs:
           PAIR: ${{ inputs.pair }}
         run: |
           set -euo pipefail
-          histdatacom -D -p "$PAIR" -f ascii -t tick-data-quotes -s "$YEAR_MONTH" \
+          histdatacom -D -p "$PAIR" -f ascii -t tick-data-quotes -s "$YEAR_MONTH" \\
             --data-directory ./histdata --no-keep-runtime -v
 
-      - name: Validate ZIP and Bid/Ask tick rows
+      - name: Validate archive and audit tick quality
         shell: bash
         env:
           YEAR_MONTH: ${{ inputs.year_month }}
@@ -70,57 +70,114 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import csv, glob, io, os, sys, zipfile
+          import csv, glob, os, re, zipfile
+          from datetime import datetime
+          from collections import Counter
+
+          year_month = os.environ["YEAR_MONTH"]
+          pair = os.environ["PAIR"]
           files = glob.glob("histdata/**/*.zip", recursive=True)
-          if not files:
-              raise SystemExit("FAIL: no ZIP archive was downloaded")
-          matches = [p for p in files if os.path.basename(p).lower().find(os.environ["PAIR"]) >= 0]
+          matches = [p for p in files if pair in os.path.basename(p).lower()]
           if len(matches) != 1:
-              raise SystemExit(f"FAIL: expected exactly one archive for pair; found {matches}")
+              raise SystemExit(f"FAIL: expected exactly one ZIP for {pair}; found {matches}")
           path = matches[0]
+
           with zipfile.ZipFile(path) as z:
               bad = z.testzip()
               if bad:
                   raise SystemExit(f"FAIL: corrupt ZIP member: {bad}")
-              csv_members = [n for n in z.namelist() if n.lower().endswith(".csv")]
-              if len(csv_members) != 1:
-                  raise SystemExit(f"FAIL: expected one CSV member; found {csv_members}")
-              raw = z.read(csv_members[0]).decode("ascii", errors="strict")
-          rows = 0
-          first = last = None
-          min_spread = float("inf")
-          max_spread = float("-inf")
-          bad_prices = 0
-          for line in io.StringIO(raw):
-              line = line.strip()
-              if not line:
-                  continue
-              fields = next(csv.reader([line]))
-              if len(fields) != 4:
-                  raise SystemExit(f"FAIL: expected 4 fields per tick, got {len(fields)}")
-              stamp, bid_s, ask_s, volume_s = fields
-              try:
-                  bid, ask = float(bid_s), float(ask_s)
-              except ValueError:
-                  raise SystemExit(f"FAIL: non-numeric quote row: {line[:100]}")
-              if not (bid > 0 and ask > 0):
-                  bad_prices += 1
-              spread = ask - bid
-              min_spread = min(min_spread, spread)
-              max_spread = max(max_spread, spread)
-              first = first or stamp
-              last = stamp
-              rows += 1
+              members = [n for n in z.namelist() if n.lower().endswith(".csv")]
+              if len(members) != 1:
+                  raise SystemExit(f"FAIL: expected one CSV member; found {members}")
+              with z.open(members[0]) as binary:
+                  import io
+                  stream = io.TextIOWrapper(binary, encoding="ascii", errors="strict", newline="")
+
+                  rows = 0
+                  first_raw = last_raw = None
+                  min_spread = float("inf")
+                  max_spread = float("-inf")
+                  negative_spread = crossed_or_locked = bad_prices = bad_timestamps = 0
+                  zero_volume = nonzero_volume = 0
+                  date_counts = Counter()
+                  exact_seen = set()
+                  exact_duplicates = 0
+                  timestamps = []
+                  out_of_order = 0
+                  previous_ms = None
+
+                  for line_no, row in enumerate(csv.reader(stream), 1):
+                      if not row or (len(row) == 1 and not row[0].strip()):
+                          continue
+                      if len(row) != 4:
+                          raise SystemExit(f"FAIL: row {line_no}: expected 4 fields, got {len(row)}")
+                      stamp, bid_s, ask_s, volume_s = [v.strip() for v in row]
+                      if not re.fullmatch(r"20\\d{6} \\d{9}", stamp):
+                          bad_timestamps += 1
+                          if bad_timestamps <= 5:
+                              print(f"WARN invalid timestamp row {line_no}: {stamp!r}")
+                          continue
+                      try:
+                          dt = datetime.strptime(stamp, "%Y%m%d %H%M%S%f")
+                          bid, ask = float(bid_s), float(ask_s)
+                          volume = float(volume_s)
+                      except ValueError as exc:
+                          raise SystemExit(f"FAIL row {line_no}: invalid value: {exc}")
+                      if stamp[:6] != year_month.replace("-", ""):
+                          raise SystemExit(f"FAIL: timestamp {stamp} is outside requested month {year_month}")
+                      if not (bid > 0 and ask > 0):
+                          bad_prices += 1
+                      spread = ask - bid
+                      if spread < 0:
+                          negative_spread += 1
+                      if spread == 0:
+                          crossed_or_locked += 1
+                      min_spread = min(min_spread, spread)
+                      max_spread = max(max_spread, spread)
+                      if volume == 0:
+                          zero_volume += 1
+                      else:
+                          nonzero_volume += 1
+                      date_counts[stamp[:8]] += 1
+                      first_raw = first_raw or stamp
+                      last_raw = stamp
+                      key = (stamp, bid_s, ask_s, volume_s)
+                      if key in exact_seen:
+                          exact_duplicates += 1
+                      else:
+                          exact_seen.add(key)
+                      epoch_ms = int(dt.timestamp() * 1000)
+                      if previous_ms is not None and epoch_ms < previous_ms:
+                          out_of_order += 1
+                      previous_ms = epoch_ms
+                      timestamps.append(epoch_ms)
+                      rows += 1
+
           if rows < 1000:
-              raise SystemExit(f"FAIL: too few tick rows: {rows}")
+              raise SystemExit(f"FAIL: too few valid tick rows: {rows}")
           if bad_prices:
               raise SystemExit(f"FAIL: {bad_prices} rows have non-positive Bid/Ask")
+          if bad_timestamps:
+              raise SystemExit(f"FAIL: {bad_timestamps} malformed timestamps")
+
+          timestamps.sort()
+          unique_times = sorted(set(timestamps))
+          gaps = [b-a for a, b in zip(unique_times, unique_times[1:])]
+          gaps_over_1s = sum(g > 1000 for g in gaps)
+          gaps_over_60s = sum(g > 60000 for g in gaps)
+          max_gap_ms = max(gaps, default=0)
+
           print(f"PASS archive={path}")
-          print(f"PASS rows={rows}")
-          print(f"PASS first_timestamp={first}")
-          print(f"PASS last_timestamp={last}")
-          print(f"PASS spread_min={min_spread:.8f} spread_max={max_spread:.8f}")
-          print("NOTE: source timestamps are HistData EST without DST; UTC conversion is deliberately not applied in this smoke test.")
+          print(f"PASS valid_rows={rows}")
+          print(f"DATE_RANGE first={first_raw} last_in_file={last_raw} unique_dates={len(date_counts)}")
+          print(f"ROWS_PER_DATE min={min(date_counts.values())} median={sorted(date_counts.values())[len(date_counts)//2]} max={max(date_counts.values())}")
+          print(f"SPREAD min={min_spread:.8f} max={max_spread:.8f} negative={negative_spread} zero={crossed_or_locked}")
+          print(f"QUALITY exact_duplicate_rows={exact_duplicates} ({exact_duplicates/rows:.3%})")
+          print(f"QUALITY out_of_order_rows_in_original_file={out_of_order}")
+          print(f"QUALITY zero_volume_rows={zero_volume} nonzero_volume_rows={nonzero_volume}")
+          print(f"GAPS unique_timestamps={len(unique_times)} over_1s={gaps_over_1s} over_60s={gaps_over_60s} max_gap_ms={max_gap_ms}")
+          print("TIMEZONE: raw HistData wall-clock timestamps retained; no UTC conversion assumed.")
+          print("NOTE: duplicates, same-millisecond ticks and gaps are reported, not silently removed or filled.")
           PY
 
       - name: Upload test archive and logs
