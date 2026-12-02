@@ -59,7 +59,7 @@ jobs:
           PAIR: ${{ inputs.pair }}
         run: |
           set -euo pipefail
-          histdatacom -D -p "$PAIR" -f ascii -t tick-data-quotes -s "$YEAR_MONTH" \\
+          histdatacom -D -p "$PAIR" -f ascii -t tick-data-quotes -s "$YEAR_MONTH" \
             --data-directory ./histdata --no-keep-runtime -v
 
       - name: Validate archive and audit tick quality
@@ -112,7 +112,7 @@ jobs:
                       if len(row) != 4:
                           raise SystemExit(f"FAIL: row {line_no}: expected 4 fields, got {len(row)}")
                       stamp, bid_s, ask_s, volume_s = [v.strip() for v in row]
-                      if not re.fullmatch(r"20\\d{6} \\d{9}", stamp):
+                      if not re.fullmatch(r"20\d{6} \d{9}", stamp):
                           bad_timestamps += 1
                           if bad_timestamps <= 5:
                               print(f"WARN invalid timestamp row {line_no}: {stamp!r}")
