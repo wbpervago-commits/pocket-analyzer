@@ -190,8 +190,14 @@
     if (!state || !row) return { events, reason: 'invalid-bar' };
     if (state.lastSecond !== null && row.second <= state.lastSecond) return { events, reason: 'duplicate-or-out-of-order' };
     if (state.lastSecond !== null && row.second !== state.lastSecond + 1) {
-      events.push({ type: 'gap', from: state.lastSecond, to: row.second });
-      state.bars = []; state.active = null; state.lastExpirySecond = -Infinity;
+      // A data gap invalidates the rolling signal window, but it must NOT
+      // erase an already scheduled paper trade or its no-overlap lock.
+      events.push({
+        type: 'gap', from: state.lastSecond, to: row.second,
+        activePhase: state.active ? state.active.phase : null,
+        protectedUntil: Number.isFinite(state.lastExpirySecond) ? state.lastExpirySecond : null
+      });
+      state.bars = [];
     }
     state.lastSecond = row.second;
     state.bars.push(row);
@@ -216,7 +222,16 @@
         state.lastResult = completed; state.active = null;
         events.push({ type: 'settled', trade: completed });
       } else if (row.second > state.active.expirySecond) {
-        events.push({ type: 'cancelled', reason: 'expiry-second-missed' }); state.active = null;
+        // The exact expiry quote was missed: do not settle using a later quote.
+        // Keep this as an unknown/void result and retain the expiry lock.
+        const voided = Object.assign({}, state.active, {
+          outcome: 'unknown', status: 'voided', voidReason: 'expiry-second-missed'
+        });
+        state.lastResult = voided;
+        state.sessionTrades.push(voided);
+        if (state.sessionTrades.length > 500) state.sessionTrades.shift();
+        events.push({ type: 'voided', reason: 'expiry-second-missed', trade: voided });
+        state.active = null;
       }
     }
     if (!state.active && row.second > state.lastExpirySecond) {
