@@ -199,13 +199,17 @@
       const result=window.PocketImpulseStrategy.backtest(impulseBacktestBars);
       const put=(id,value)=>{const node=document.getElementById(id);if(node)node.textContent=value;};
       put('impulseTradesPerHour',result.tradesPerHour==null?'—':result.tradesPerHour.toFixed(1).replace('.',','));
-      put('impulseWins',result.trades?result.wins+' из '+result.trades:'—');
+      put('impulseWinsPerHour',result.winsPerHour==null?'—':result.winsPerHour.toFixed(1).replace('.',','));
+      put('impulseWins',result.trades?result.wins+' / '+result.trades:'—');
       put('impulseMaxLossStreak',result.trades?String(result.maxLossStreak):'—');
       const ev=result.ev==null?'—':(result.ev>=0?'+':'')+(result.ev*100).toFixed(2)+'%';
+      const winRate=result.winRate==null?'—':(result.winRate*100).toFixed(2)+'%';
+      const streaks=result.streakCounts||{};
       put('impulseBacktestDetails',
-        'Исходы: '+result.wins+' побед · '+result.losses+' поражений · '+result.ties+' ничьих'+
-        ' · EV при выплате 90%: '+ev+
-        ' · фактические записи: '+(result.coverageHours||0).toFixed(2)+' ч'+
+        'Итоги: '+result.wins+' побед · '+result.losses+' поражений · '+result.ties+' ничьих'+
+        ' · точность '+winRate+' · EV при выплате 90%: '+ev+
+        ' · серии 2+/3+/4+/5+: '+[2,3,4,5].map(n=>streaks[n]||0).join('/')+
+        ' · наблюдение: '+(result.coverageHours||0).toFixed(2)+' ч'+
         ' · фрагментов: '+result.fragments);
     }
 
