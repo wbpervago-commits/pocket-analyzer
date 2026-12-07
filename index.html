@@ -75,7 +75,7 @@
         </div>
       </article>
       <aside class="card">
-        <div class="card-head"><h2>Исследовательская модель</h2><span class="pill">Impulse-30/45-27</span></div>
+        <div class="card-head"><h2>Исследовательская модель</h2><span class="pill">Тренд-20 / 2 / 55</span></div>
         <div class="signal" id="signalPanel"><div class="signal-mark" id="signalMark" hidden></div><strong id="signalDirection" hidden></strong><p id="signalReason" hidden></p></div>
         <div class="stats">
           <div class="stat"><span>Сила сигнала*</span><b id="signalStrength">—</b></div>
@@ -110,20 +110,21 @@
         </div>
         <div class="backtest" id="impulseModel27">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <h3 style="margin:0;font-size:12px">Импульс-30/45-27 · модель №3</h3>
+            <h3 style="margin:0;font-size:12px">Тренд-20 / 2 / 55</h3>
             <span class="pill" style="border:1px solid #715d2e;color:#f4c15d">БУМАЖНЫЙ ТЕСТ · БЕЗ АВТОТОРГОВЛИ</span>
           </div>
           <div class="signal" style="min-height:112px;margin-top:8px;padding:12px">
             <strong id="impulseLiveDirection">ОЖИДАНИЕ ДАННЫХ</strong>
-            <p id="impulseLiveDetails">Нужно накопить 30 последовательных секундных баров. Сигнал не размещает сделки.</p>
+            <p id="impulseLiveDetails">Нужно накопить 20 последовательных секундных баров. Сигнал не размещает сделки.</p>
           </div>
-          <div class="backtest-grid" style="margin-top:9px">
-            <div><b id="impulseTradesPerHour">—</b><span>Ставок в час · архив</span></div>
-            <div><b id="impulseWins">—</b><span>Выиграно</span></div>
-            <div><b id="impulseMaxLossStreak">—</b><span>Макс. потерь подряд</span></div>
+          <div class="backtest-grid" style="margin-top:9px;grid-template-columns:repeat(4,minmax(0,1fr))">
+            <div><b id="impulseTradesPerHour">—</b><span>Сделок/ч</span></div>
+            <div><b id="impulseWinsPerHour">—</b><span>Побед/ч</span></div>
+            <div><b id="impulseWins">—</b><span>Победы / сделки</span></div>
+            <div><b id="impulseMaxLossStreak">—</b><span>Макс. серия потерь</span></div>
           </div>
           <p class="sub" id="impulseBacktestDetails" style="margin:8px 0 0">Ожидаем локальный секундный архив за последние 24 часа.</p>
-          <p class="sub" style="margin:6px 0 0">Правила: дисбаланс ±4 за 30 секунд · flatShare ≤ 0,27 · вход через 15 секунд · экспирация 45 секунд после входа · одна сделка одновременно.</p>
+          <p class="sub" style="margin:6px 0 0">Правила: окно 20 последовательных секунд · изменение цены от 0,00002 · не менее 55% секундных изменений в сторону сигнала · дисбаланс котировок от 2 в ту же сторону · flatShare ≤ 0,30 · вход через 5 секунд · экспирация 90 секунд после входа · одна сделка одновременно.</p>
           <div style="display:flex;justify-content:flex-end;margin-top:8px">
             <button type="button" id="exportImpulseModel" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт теста JSON</button>
           </div>
