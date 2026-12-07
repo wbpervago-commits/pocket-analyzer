@@ -46,7 +46,7 @@
     <section class="controls" aria-label="Настройки анализа">
       <div class="field"><label for="pair">Валютная пара</label><select id="pair"><option>EURUSD_otc</option><option>GBPUSD_otc</option><option>USDJPY_otc</option><option>AUDCAD_otc</option><option>EURGBP_otc</option></select></div>
       <div class="field"><label for="timeframe">Таймфрейм свечи</label><select id="timeframe"><option value="60">M1</option><option value="120">M2</option><option value="300">M5</option><option value="900">M15</option></select></div>
-      <div class="field"><label for="expiry">Экспирация</label><select id="expiry"><option value="30">30 секунд</option><option value="60" selected>1 минута</option><option value="120">2 минуты</option><option value="300">5 минут</option></select></div>
+      <div class="field"><label for="expiry">Экспирация</label><select id="expiry"><option value="30">30 секунд</option><option value="60">1 минута</option><option value="90" selected>90 секунд</option><option value="120">2 минуты</option><option value="300">5 минут</option></select></div>
       <div class="field"><label for="lead">Момент сигнала до закрытия</label><select id="lead"><option value="3">За 3 секунды</option><option value="5">За 5 секунд</option><option value="7" selected>За 7 секунд</option><option value="10">За 10 секунд</option></select></div>
     </section>
     <section class="grid">
@@ -154,13 +154,29 @@
   </main>
   <script src="analysis-engine.js"></script>
   <script src="microstructure-capture.js"></script>
-  <script src="impulse-strategy.js"></script>
+  <script src="impulse-strategy.js?v=trend20-lock-20261208"></script>
   <script>
     const pair=document.getElementById('pair'),tf=document.getElementById('timeframe');
     const connection=document.getElementById('connection');
     const priceEl=document.getElementById('price');
     const quoteState=document.getElementById('quoteState');
-    let impulseLiveState=window.PocketImpulseStrategy.createLiveState();
+    function impulseLockKey(symbol=pair.value){
+      return 'PocketAnalyzer.Trend20.lockUntil.'+symbol;
+    }
+    function readImpulseLock(symbol=pair.value){
+      try{
+        const raw=window.localStorage.getItem(impulseLockKey(symbol));
+        if(raw===null)return -Infinity;
+        const value=Number(raw);
+        return Number.isFinite(value)&&value>0?value:-Infinity;
+      }catch(_){return -Infinity;}
+    }
+    function createImpulseLiveState(symbol=pair.value){
+      const state=window.PocketImpulseStrategy.createLiveState();
+      state.lastExpirySecond=readImpulseLock(symbol);
+      return state;
+    }
+    let impulseLiveState=createImpulseLiveState();
     let impulseBacktestBars=[];
     let impulseBacktestLastUpdateSecond=0;
 
@@ -215,7 +231,20 @@
 
     function handleImpulseBar(bar){
       if(!bar||bar.symbol!==pair.value)return;
+      // Rehydrate the expiry lock before every bar: a reload or symbol reset
+      // must not allow a second paper trade before the previous expiry.
+      const savedLock=readImpulseLock();
+      if(Number.isFinite(savedLock)){
+        impulseLiveState.lastExpirySecond=Math.max(impulseLiveState.lastExpirySecond,savedLock);
+      }
       const result=window.PocketImpulseStrategy.processLiveBar(impulseLiveState,bar);
+      const lockUntil=Number(impulseLiveState.lastExpirySecond);
+      if(Number.isFinite(lockUntil)&&lockUntil>0){
+        try{
+          const previous=readImpulseLock();
+          window.localStorage.setItem(impulseLockKey(),String(Math.max(previous,lockUntil)));
+        }catch(_){}
+      }
       if(result.reason==='duplicate-or-out-of-order'||result.reason==='invalid-bar')return;
       const last=impulseBacktestBars[impulseBacktestBars.length-1];
       if(!last||bar.second>last.second){
@@ -242,7 +271,7 @@
     }
 
     function resetImpulseModelState(){
-      impulseLiveState=window.PocketImpulseStrategy.createLiveState();
+      impulseLiveState=createImpulseLiveState();
       impulseBacktestBars=[];
       impulseBacktestLastUpdateSecond=0;
       document.getElementById('impulseLiveDirection').textContent='ОЖИДАНИЕ ДАННЫХ';
