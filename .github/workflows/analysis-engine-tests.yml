@@ -18,3 +18,5 @@ jobs:
           node-version: 20
       - name: Run analysis engine tests
         run: node tests/analysis-engine.test.js
+      - name: Run Trend-20 live strategy tests
+        run: node tests/impulse-strategy.test.js
