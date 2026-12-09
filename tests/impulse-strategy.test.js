@@ -64,6 +64,24 @@ for (const requestedExpiry of [40, 60]) {
   }
 }
 
+for (const requestedExpiry of [40, 60]) {
+  const liveOverrideState = strategy.createLiveState();
+  let signalEvent = null;
+  let entryEvent = null;
+  for (let second = 1; second <= 25; second++) {
+    const liveResult = strategy.processLiveBar(liveOverrideState, bar(second), {
+      entryDelaySeconds: 0,
+      expirySeconds: requestedExpiry
+    });
+    signalEvent ||= liveResult.events.find(event => event.type === 'signal') || null;
+    entryEvent ||= liveResult.events.find(event => event.type === 'entry') || null;
+  }
+  assert.ok(signalEvent, 'live signal must be emitted for requested expiry ' + requestedExpiry);
+  assert.ok(entryEvent, 'live entry must be emitted for requested expiry ' + requestedExpiry);
+  assert.equal(entryEvent.trade.expirySecond - entryEvent.trade.entrySecond, 90);
+  assert.equal(liveOverrideState.active.expirySecond - liveOverrideState.active.entrySecond, 90);
+}
+
 // Establish a trade, enter at +5 seconds, then cross the +60-second point.
 // A quote gap must not erase the open trade or its expiry lock.
 const state = strategy.createLiveState();
