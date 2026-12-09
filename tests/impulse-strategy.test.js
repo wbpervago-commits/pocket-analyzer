@@ -36,6 +36,52 @@ assert.equal(signal.signalSecond, 20);
 assert.equal(signal.entrySecond, 25);
 assert.equal(signal.expirySecond, 115);
 
+// The strategy timing is immutable across every public calculation path.
+// Explicit 40s/60s overrides must never produce a shorter or longer trade.
+assert.deepEqual(strategy.fixedTradeTiming, {
+  entryDelaySeconds: 5,
+  expirySeconds: 90
+});
+for (const requestedExpiry of [40, 60, 120, 300]) {
+  const overridden = strategy.evaluateSignal(sample, {
+    entryDelaySeconds: 0,
+    expirySeconds: requestedExpiry
+  });
+  assert.equal(overridden.entrySecond - overridden.signalSecond, 5);
+  assert.equal(overridden.expirySecond - overridden.entrySecond, 90);
+}
+
+const backtestRows = Array.from({ length: 320 }, (_, i) => bar(i + 1));
+for (const requestedExpiry of [40, 60]) {
+  const backtest = strategy.backtest(backtestRows, {
+    entryDelaySeconds: 0,
+    expirySeconds: requestedExpiry
+  });
+  assert.ok(backtest.tradesLog.length > 0);
+  for (const trade of backtest.tradesLog) {
+    assert.equal(trade.entrySecond - trade.signalSecond, 5);
+    assert.equal(trade.expirySecond - trade.entrySecond, 90);
+  }
+}
+
+for (const requestedExpiry of [40, 60]) {
+  const liveOverrideState = strategy.createLiveState();
+  let signalEvent = null;
+  let entryEvent = null;
+  for (let second = 1; second <= 25; second++) {
+    const liveResult = strategy.processLiveBar(liveOverrideState, bar(second), {
+      entryDelaySeconds: 0,
+      expirySeconds: requestedExpiry
+    });
+    signalEvent ||= liveResult.events.find(event => event.type === 'signal') || null;
+    entryEvent ||= liveResult.events.find(event => event.type === 'entry') || null;
+  }
+  assert.ok(signalEvent, 'live signal must be emitted for requested expiry ' + requestedExpiry);
+  assert.ok(entryEvent, 'live entry must be emitted for requested expiry ' + requestedExpiry);
+  assert.equal(entryEvent.trade.expirySecond - entryEvent.trade.entrySecond, 90);
+  assert.equal(liveOverrideState.active.expirySecond - liveOverrideState.active.entrySecond, 90);
+}
+
 // Establish a trade, enter at +5 seconds, then cross the +60-second point.
 // A quote gap must not erase the open trade or its expiry lock.
 const state = strategy.createLiveState();
