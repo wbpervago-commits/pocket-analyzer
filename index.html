@@ -124,7 +124,7 @@
             <div><b id="impulseMaxLossStreak">—</b><span>Макс. серия потерь</span></div>
           </div>
           <p class="sub" id="impulseBacktestDetails" style="margin:8px 0 0">Ожидаем локальный секундный архив за последние 24 часа.</p>
-          <p class="sub" style="margin:6px 0 0">Правила: окно 20 последовательных секунд · изменение цены от 0,00002 · не менее 55% секундных изменений в сторону сигнала · дисбаланс котировок от 2 в ту же сторону · flatShare ≤ 0,30 · вход через 5 секунд · экспирация 90 секунд после входа · одна сделка одновременно.</p>
+          <p class="sub" style="margin:6px 0 0">Правила: окно 20 последовательных секунд · изменение цены от 0,00002 · не менее 55% секундных изменений в сторону сигнала · дисбаланс котировок от 2 в ту же сторону · flatShare ≤ 0,30 · вход через 5 секунд · фиксированный срок сделки 90 секунд после входа (не зависит от общего селектора экспирации) · одна сделка одновременно.</p>
           <div style="display:flex;justify-content:flex-end;margin-top:8px">
             <button type="button" id="exportImpulseModel" style="padding:6px 9px;border:1px solid #405675;border-radius:7px;background:#1a2a40;color:var(--text);cursor:pointer;font-size:11px">Экспорт теста JSON</button>
           </div>
@@ -176,6 +176,8 @@
       state.lastExpirySecond=readImpulseLock(symbol);
       return state;
     }
+    // Trend-20 uses one fixed live contract, independent of the shared UI expiry selector.
+    const TREND20_LIVE_RULES=Object.freeze({entryDelaySeconds:5,expirySeconds:90});
     let impulseLiveState=createImpulseLiveState();
     let impulseBacktestBars=[];
     let impulseBacktestLastUpdateSecond=0;
@@ -191,12 +193,14 @@
         title.style.color=active.direction==='UP'?'#20c997':'#ff647c';
         details.textContent='Импульс '+(active.imbalance>0?'+':'')+active.imbalance+
           ' · flatShare '+(active.flatShare*100).toFixed(1)+'% · вход через '+
-          Math.max(0,active.entrySecond-(current||active.signalSecond))+' с';
+          Math.max(0,active.entrySecond-(current||active.signalSecond))+
+          ' с · срок сделки '+TREND20_LIVE_RULES.expirySeconds+' с после входа';
       }else if(active&&active.phase==='open'){
         title.textContent=active.direction+' · СДЕЛКА ОТКРЫТА';
         title.style.color=active.direction==='UP'?'#20c997':'#ff647c';
         details.textContent='Вход '+Number(active.entryPrice).toFixed(pair.value.includes('JPY')?3:5)+
-          ' · до экспирации '+Math.max(0,active.expirySecond-(current||active.entrySecond))+' с';
+          ' · срок сделки '+TREND20_LIVE_RULES.expirySeconds+' с от входа · осталось '+
+          Math.max(0,active.expirySecond-(current||active.entrySecond))+' с';
       }else if(impulseLiveState.lastResult){
         const last=impulseLiveState.lastResult;
         title.textContent=last.outcome==='win'?'ПОСЛЕДНЯЯ СДЕЛКА · ВЫИГРЫШ':
@@ -237,7 +241,7 @@
       if(Number.isFinite(savedLock)){
         impulseLiveState.lastExpirySecond=Math.max(impulseLiveState.lastExpirySecond,savedLock);
       }
-      const result=window.PocketImpulseStrategy.processLiveBar(impulseLiveState,bar);
+      const result=window.PocketImpulseStrategy.processLiveBar(impulseLiveState,bar,TREND20_LIVE_RULES);
       const lockUntil=Number(impulseLiveState.lastExpirySecond);
       if(Number.isFinite(lockUntil)&&lockUntil>0){
         try{
