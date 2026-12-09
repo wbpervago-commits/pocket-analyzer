@@ -20,8 +20,10 @@ function bar(second) {
   };
 }
 
+const LIVE_RULES = Object.freeze({ entryDelaySeconds: 5, expirySeconds: 90 });
+
 function feed(state, second) {
-  return strategy.processLiveBar(state, bar(second));
+  return strategy.processLiveBar(state, bar(second), LIVE_RULES);
 }
 
 assert.equal(strategy.defaults.entryDelaySeconds, 5);
