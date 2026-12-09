@@ -16,6 +16,17 @@
     payout: 0.90
   });
 
+  // Trade timing is part of the Trend-20 / 2 / 55 model definition.
+  // Caller overrides may tune signal filters, but can never alter trade duration.
+  const FIXED_TRADE_TIMING = Object.freeze({
+    entryDelaySeconds: 5,
+    expirySeconds: 90
+  });
+
+  function resolveOptions(overrides = {}) {
+    return Object.assign({}, DEFAULTS, overrides, FIXED_TRADE_TIMING);
+  }
+
   function finite(value) {
     return typeof value === 'number' && Number.isFinite(value);
   }
@@ -97,7 +108,7 @@
   }
 
   function evaluateSignal(input, overrides = {}) {
-    return evaluateNormalizedWindow(normalizeBars(input), Object.assign({}, DEFAULTS, overrides));
+    return evaluateNormalizedWindow(normalizeBars(input), resolveOptions(overrides));
   }
 
   function splitFragments(rows) {
@@ -114,7 +125,7 @@
   }
 
   function backtest(input, overrides = {}) {
-    const options = Object.assign({}, DEFAULTS, overrides);
+    const options = resolveOptions(overrides);
     const rows = normalizeBars(input);
     const fragments = splitFragments(rows);
     const trades = [];
@@ -184,7 +195,7 @@
   }
 
   function processLiveBar(state, input, overrides = {}) {
-    const options = Object.assign({}, DEFAULTS, overrides);
+    const options = resolveOptions(overrides);
     const row = normalizeBars([input])[0];
     const events = [];
     if (!state || !row) return { events, reason: 'invalid-bar' };
@@ -246,7 +257,7 @@
   }
 
   root.PocketImpulseStrategy = {
-    defaults: DEFAULTS, normalizeBars, evaluateSignal, backtest,
+    defaults: DEFAULTS, fixedTradeTiming: FIXED_TRADE_TIMING, normalizeBars, evaluateSignal, backtest,
     createLiveState, processLiveBar
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PocketImpulseStrategy;
